@@ -16,11 +16,17 @@ interface AuthStateProvider {
     boolean isAuthenticated();
 }
 
-record RoutingResult(String action, Map<String, String> target, String error) {
+record RoutingResult(
+        String action,
+        Map<String, String> target,
+        Map<String, String> pendingTarget,
+        String error
+) {
 }
 
 final class DeepLinkRouter {
     private final AuthStateProvider authState;
+    private Map<String, String> pendingTarget;
 
     DeepLinkRouter(AuthStateProvider authState) {
         this.authState = authState;
@@ -49,12 +55,26 @@ final class DeepLinkRouter {
         }
 
         // Protected routes require an active session.
-        if (!authState.isAuthenticated()) {
-            return reject("authentication_required");
+        Map<String, String> target = Map.of("route", "transfer", "recipient", recipient);
+
+        if (authState.isAuthenticated()) {
+            return new RoutingResult("navigate", target, null, null);
         }
 
-        Map<String, String> target = Map.of("route", "transfer", "recipient", recipient);
-        return new RoutingResult("navigate", target, null);
+        // Keep the validated transfer target until login succeeds.
+        pendingTarget = target;
+        return new RoutingResult("require_login", Map.of("route", "login"), target, null);
+    }
+    
+    RoutingResult completeLogin() {
+        if (pendingTarget == null || !authState.isAuthenticated()) {
+            return null;
+        }
+
+        // Consume the target once so a repeated callback cannot reopen it.
+        Map<String, String> target = pendingTarget;
+        pendingTarget = null;
+        return new RoutingResult("navigate", target, null, null);
     }
 
     private String findRecipient(String rawQuery) {
@@ -79,6 +99,6 @@ final class DeepLinkRouter {
     }
 
     private RoutingResult reject(String error) {
-        return new RoutingResult("reject", null, error);
+        return new RoutingResult("reject", null, null, error);
     }
 }
