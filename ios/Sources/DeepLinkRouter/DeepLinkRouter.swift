@@ -61,6 +61,7 @@ public final class DeepLinkRouter {
         let target = ["route": "transfer", "recipient": recipient]
 
         if authState.isAuthenticated {
+            pendingTarget = nil
             return RoutingResult(action: "navigate", target: target)
         }
 

@@ -57,6 +57,7 @@ public final class DeepLinkRouter {
         Map<String, String> target = Map.of("route", "transfer", "recipient", recipient);
 
         if (authState.isAuthenticated()) {
+            pendingTarget = null;
             return new RoutingResult("navigate", target, null, null);
         }
 

@@ -1,5 +1,7 @@
 package com.example.deeplink.contract;
 
+import java.util.Map;
+
 import com.example.deeplink.AuthStateProvider;
 import com.example.deeplink.DeepLinkRouter;
 import com.example.deeplink.RoutingResult;
@@ -15,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -85,6 +88,26 @@ class ContractTest {
         }
 
         assertNull(router.completeLogin(), scenario.id() + ": no pending target");
+    }
+    @Test
+    void authenticatedLinkReplacesPendingTarget() {
+        FakeAuthStateProvider auth = new FakeAuthStateProvider();
+        DeepLinkRouter router = new DeepLinkRouter(auth);
+
+        RoutingResult first = router.handle(
+                "https://bank.example/transfer?recipient=AAA"
+        );
+        assertEquals("require_login", first.action());
+        assertEquals(Map.of("route", "transfer", "recipient", "AAA"), first.pendingTarget());
+
+        auth.authenticated = true;
+        RoutingResult second = router.handle(
+                "https://bank.example/transfer?recipient=BBB"
+        );
+        assertEquals("navigate", second.action());
+        assertEquals(Map.of("route", "transfer", "recipient", "BBB"), second.target());
+
+        assertNull(router.completeLogin(), "A late callback must not reopen the old target");
     }
 
 }

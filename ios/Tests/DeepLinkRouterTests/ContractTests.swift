@@ -69,4 +69,20 @@ final class ContractTests: XCTestCase {
             XCTAssertNil(router.completeLogin(), "\(scenario.id): no pending target")
         }
     }
+    func testAuthenticatedLinkReplacesPendingTarget() {
+        let auth = FakeAuthStateProvider()
+        let router = DeepLinkRouter(authState: auth)
+
+        let first = router.handle(url: "https://bank.example/transfer?recipient=AAA")
+        XCTAssertEqual(first.action, "require_login")
+        XCTAssertEqual(first.pendingTarget, ["route": "transfer", "recipient": "AAA"])
+
+        auth.isAuthenticated = true
+
+        let second = router.handle(url: "https://bank.example/transfer?recipient=BBB")
+        XCTAssertEqual(second.action, "navigate")
+        XCTAssertEqual(second.target, ["route": "transfer", "recipient": "BBB"])
+
+        XCTAssertNil(router.completeLogin(), "A late callback must not reopen the old target")
+    }
 }
