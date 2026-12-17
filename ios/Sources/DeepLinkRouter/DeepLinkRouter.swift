@@ -34,6 +34,7 @@ public final class DeepLinkRouter {
             separator: "?", maxSplits: 1, omittingEmptySubsequences: false
         )
         guard let base = parts.first,
+              hasUnencodedHost(in: base),
               let components = URLComponents(string: String(base)),
               components.scheme?.lowercased() == "https",
               components.host?.lowercased() == "bank.example" else {
@@ -97,6 +98,17 @@ public final class DeepLinkRouter {
         }
 
         return nil
+    }
+    
+    private func hasUnencodedHost(in base: Substring) -> Bool {
+        guard let separator = base.range(of: "://") else { return false }
+
+        let authority = base[separator.upperBound...].prefix { $0 != "/" }
+        let hostAndPort = authority.split(
+            separator: "@", omittingEmptySubsequences: false
+        ).last
+
+        return hostAndPort?.contains("%") == false
     }
     
 }

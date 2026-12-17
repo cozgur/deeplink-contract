@@ -77,6 +77,15 @@
         "action": "reject",
         "error": "invalid_parameter"
       }
+    },
+    {
+      "id": "percent_encoded_host",
+      "url": "https://bank%2Eexample/transfer?recipient=123",
+      "authenticated": true,
+      "expected": {
+        "action": "reject",
+        "error": "untrusted_source"
+      }
     }
   ]
 }
