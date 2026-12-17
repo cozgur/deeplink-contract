@@ -12,6 +12,7 @@ struct RoutingResult: Decodable, Equatable {
     
     let action: String
     var target: [String: String]? = nil
+    var pendingTarget: [String: String]? = nil
     var error: String? = nil
     
 }
@@ -19,6 +20,7 @@ struct RoutingResult: Decodable, Equatable {
 final class DeepLinkRouter {
     
     private let authState: AuthStateProvider
+    private var pendingTarget: [String: String]?
     
     init(authState: AuthStateProvider) {
         self.authState = authState
@@ -43,14 +45,30 @@ final class DeepLinkRouter {
         }
 
         // Protected routes require an active session.
-        guard authState.isAuthenticated else {
-            return RoutingResult(action: "reject", error: "authentication_required")
+        let target = ["route": "transfer", "recipient": recipient]
+
+        if authState.isAuthenticated {
+            return RoutingResult(action: "navigate", target: target)
         }
+
+        // Keep the validated transfer target until login succeeds.
+        pendingTarget = target
+        return RoutingResult(
+            action: "require_login",
+            target: ["route": "login"],
+            pendingTarget: target
+        )
         
-        let target = ["route": "transfer",
-                      "recipient": recipient]
+    }
+    
+    func completeLogin() -> RoutingResult? {
+        guard let target = pendingTarget, authState.isAuthenticated else {
+            return nil
+        }
+
+        // Consume the target once so a repeated callback cannot reopen it.
+        pendingTarget = nil
         return RoutingResult(action: "navigate", target: target)
-        
     }
     
 }
