@@ -13,13 +13,15 @@ the same link, one of the two suites fails and names the scenario.
 
 An iOS module integration test (`LoginRoutingIntegrationTests`) wires the router to a small session module
 (`DemoAuth`) and checks the login timing: an early login callback must not open the transfer screen, the session
-update must resume the link once, and a repeated callback must not reopen it.
+update must resume the link once, and a repeated callback must not reopen it. A regression test on each platform
+(`authenticatedLinkReplacesPendingTarget`) checks that a valid link opened after login clears an older pending link,
+so a late login callback cannot reopen it.
 
 The router decides what should happen with an incoming link:
 
 | Check (in this order) | Result when it fails |
 |---|---|
-| Scheme is `https` and host is `bank.example` | `reject`, `untrusted_source` |
+| Scheme is `https` and host is `bank.example` (not percent-encoded) | `reject`, `untrusted_source` |
 | Path is `/transfer` | `reject`, `unsupported_route` |
 | `recipient` parameter is present and not empty | `reject`, `missing_parameter` |
 | `recipient` has valid percent-encoding and valid UTF-8 | `reject`, `invalid_parameter` |
@@ -47,7 +49,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the two suites as separate jobs
 ## Layout
 
 ```
-contract/deeplink-scenarios.json          shared behavioural contract (8 scenarios, schemaVersion 1)
+contract/deeplink-scenarios.json          shared behavioural contract (9 scenarios, schemaVersion 1)
 ios/Sources/DeepLinkRouter/               Swift router and AuthStateProvider protocol
 ios/Sources/DemoAuth/                     small session module used by the integration test
 ios/Tests/DeepLinkRouterTests/            XCTest runner for the shared scenarios, login integration test
@@ -72,8 +74,8 @@ Rules both runners apply:
   after a successful login returns the transfer target, and a repeated call returns nothing again. The target is
   used once.
 
-The eight scenarios: authenticated transfer, link before login (cold start), unsupported route, missing recipient,
-untrusted host, a percent-encoded recipient (`%31%32%33` must arrive as `123`), and two malformed recipients
+The nine scenarios: authenticated transfer, link before login (cold start), unsupported route, missing recipient,
+untrusted host, a percent-encoded host (`bank%2Eexample`, rejected as `untrusted_source`), a percent-encoded recipient (`%31%32%33` must arrive as `123`), and two malformed recipients
 (`%E0%A4`, invalid UTF-8, and `%ZZ`, an invalid escape) that must be rejected with `invalid_parameter`.
 
 ## Design choices
@@ -117,7 +119,8 @@ untrusted host, a percent-encoded recipient (`%31%32%33` must arrive as `123`), 
 - **Strict path match.** `/transfer/` (trailing slash) and other path variants are rejected on both platforms.
 - **Port and user information are accepted.** `https://bank.example:8443/...` and `https://user@bank.example/...`
   are routed on both platforms. They behave the same, but whether a banking link should allow them is a product decision.
-- **One pending target.** A second link before login replaces the first.
+- **One pending target.** A second link before login replaces the first, and a valid link opened after login clears it.
+  Which link should win is still a product decision.
 - **Integration test on iOS only, with a demo session.** `DemoAuth` stands in for a real authentication module, and
   there is no Android counterpart yet.
 - The scenario set is small on purpose: it covers the main decision paths, not every URL form.

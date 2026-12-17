@@ -4,12 +4,12 @@
 
 My approach is to catch defects as early and as low as possible. I would test each behaviour at the lowest level that can reproduce the relevant risk, then use a small set of integration and app tests to verify that the pieces work together. Module teams own checks close to their code. The platform team owns shared contracts and SDK release validation. App teams own adoption checks for their integrations.
 
-The repository shows the core idea working. Both deep link routers, iOS and Android, run one shared scenario file. Probing them with malformed links found two cases where they behaved differently; both are now contract scenarios, so the platform that drifts fails its own suite. A module integration test also checks the login timing between a session module and the router.
+The repository shows the core idea working. Both deep link routers, iOS and Android, run one shared scenario file. Reviews that probed them found three cases where they behaved differently (two malformed recipients and a percent-encoded host); all three are now contract scenarios, so the platform that drifts fails its own suite. A module integration test also checks the login timing between a session module and the router.
 
 | Challenge in the brief | My answer | Section |
 |---|---|---|
 | Module updates affect other modules or apps | Affected module, contract and integration checks on every PR; public API diff; the release candidate is tested in representative consuming apps | 1, 3 |
-| iOS and Android behave differently | One shared scenario file run by native XCTest and JUnit runners; it now covers two real differences found in the example | 2 |
+| iOS and Android behave differently | One shared scenario file run by native XCTest and JUnit runners; it now covers three real differences found in the example | 2 |
 | End-to-end tests are slow and unreliable | Test each risk at the lowest level that reproduces it; keep a few device journeys for release; flaky tests get an owner and a review date | 1 |
 | Version compatibility is unclear | A small, risk-based compatibility matrix published with each release, based on a stated support window | 3 |
 | Integration issues are found late and are hard to trace | Targeted module integration tests; failure output names the scenario, platform and versions; a structured investigation | 2, 3, 4 |
@@ -60,7 +60,7 @@ I would run affected module and contract checks on PRs, with a target of under 1
 
 I chose deep linking because a consumer expects the same route, parameters and errors on iOS and Android. The sample exposes a small router and an `AuthStateProvider` interface on both platforms. A test fake controls the session state. The router validates the URL and returns a routing decision. When login is needed, it stores the validated transfer target and returns it once after the auth provider reports a successful session.
 
-The shared file, [`contract/deeplink-scenarios.json`](../contract/deeplink-scenarios.json), defines eight scenarios. The Swift/XCTest and Java/JUnit runners both check `schemaVersion` before executing the cases. They compare the whole result, including the absence of fields that should be empty.
+The shared file, [`contract/deeplink-scenarios.json`](../contract/deeplink-scenarios.json), defines nine scenarios. The Swift/XCTest and Java/JUnit runners both check `schemaVersion` before executing the cases. They compare the whole result, including the absence of fields that should be empty.
 
 | Scenario | Expected behaviour |
 |---|---|
@@ -71,10 +71,13 @@ The shared file, [`contract/deeplink-scenarios.json`](../contract/deeplink-scena
 | Untrusted host | Reject with `untrusted_source`. |
 | Encoded recipient | Decode `%31%32%33` to `123` on both platforms. |
 | Malformed recipient | Reject `%E0%A4` (invalid UTF-8) and `%ZZ` (invalid escape) with `invalid_parameter`. |
+| Encoded host | Reject `bank%2Eexample` with `untrusted_source` on both platforms. |
 
 The percent-encoded case targets a real parity risk: a parser that keeps the raw parameter and a parser that decodes it can return different results for the same link. Both routers split the raw query and decode the recipient strictly, and both runners compare the result to the same explicit expectation.
 
 **A review probe found two real differences; the contract now locks them in.** Probing both routers with malformed recipients showed that the first implementations disagreed: for `%E0%A4`, iOS rejected the link while Android navigated to the transfer screen with a broken recipient; for `%ZZ`, iOS navigated with the raw text `%ZZ` while Android rejected it as an untrusted source. I added both cases to the shared contract with one expected result (`reject`, `invalid_parameter`) and fixed both routers. If a later change brings the difference back, the platform that drifts fails its contract run.
+
+**A second review found an ordering bug and one more parity difference.** With the user logged out, link A was stored as pending; after the session opened, link B navigated, but a late login callback still reopened A with its old recipient, on both platforms. A valid link opened while logged in now clears the pending target, and a regression test on each platform (`authenticatedLinkReplacesPendingTarget`) covers that sequence. The same review showed that `https://bank%2Eexample/...` navigated on iOS but was rejected on Android; both now reject a percent-encoded host as `untrusted_source`, and it is the ninth contract scenario.
 
 **Module integration (iOS).** `LoginRoutingIntegrationTests` wires the router to a small session module (`DemoAuth`) instead of the fake. It covers the timing risk named under Risks: a login callback that arrives before the session is updated must not open the transfer screen, the session update must resume the link once, and a repeated callback must not reopen it. Reversing the order inside the session module (notify first, update second) makes the test fail.
 
@@ -209,8 +212,8 @@ I would share a short evidence table of the tested combinations with both module
 **Trade-offs in the example**
 
 - **Host-level runs** (macOS and JVM) are fast and stable, but they do not exercise the operating system.
-- **Eight scenarios** cover the main decision paths, not every URL form.
-- **One pending target:** a second link before login replaces the first. A real app needs an explicit decision here.
+- **Nine scenarios** cover the main decision paths, not every URL form.
+- **One pending target:** a second link before login replaces the first, and a valid link opened after login clears it, so a late login callback cannot reopen an older transfer. A real app still needs an explicit product decision on which link wins.
 - **Fake authentication** isolates the router in the contract tests. Login timing is covered by one iOS integration test with a demo session module, not yet on Android or with a real auth module.
 
 ## Questions for the team
@@ -230,12 +233,13 @@ Before implementing the full solution, I would ask:
 **Where I used them**
 
 - **ChatGPT** helped draft and edit this document. Sections 3, 4 and 5 are largely ChatGPT drafts written from my direction, which I then reviewed and edited. In the code it helped with syntax and error messages.
+- **OpenAI Codex** reviewed the finished submission and found the pending-link ordering bug and the percent-encoded host difference described in section 2. I fixed both and added the regression test and contract scenario.
 - **Claude Code** set up the build skeleton (folders, Package.swift, Gradle files), asked me questions section by section, reviewed my code, ran mutation spot checks, probed both routers with malformed links in a review (which surfaced the two parity differences in section 2), wrote the README and the assumptions, risks and trade-offs section from my answers, and suggested the sentences on public API checks, performance and stability, and iOS diagnostics tools, plus starting values for the PR gate time, the flaky threshold and the support window, which I agreed with. It also suggested the login-timing integration test, and drafted the opening summary and the table that maps the brief's challenges to the sections. The idea of a shared scenario file with native runners came out of brainstorming with it.
 
 **What I did myself**
 
 - The approach and risk tiers in section 1, based on my own experience with a shared video engine and data-driven payment testing.
-- The choice of deep linking, the contract format and the eight scenarios, including the percent-encoding parity case, and the fix for the two malformed-recipient differences.
+- The choice of deep linking, the contract format and the nine scenarios, including the percent-encoding parity case, and the fixes for the differences and the ordering bug that the reviews found.
 - The Swift and Java routers, both contract runners and the GitHub Actions workflow, committed step by step.
 - The iOS login-timing integration test (`DemoAuth` and `LoginRoutingIntegrationTests`).
 - The questions for the team, and the assumptions, risks and trade-offs (including the fake authentication risk).
@@ -243,5 +247,5 @@ Before implementing the full solution, I would ask:
 **How I validated**
 
 - Ran both suites locally and in GitHub Actions.
-- Checked that the tests fail for the right reason: breaking the auth check fails the cold start scenario, and removing the decode step in Java fails the parity scenario and both malformed-recipient scenarios.
+- Checked that the tests fail for the right reason: breaking the auth check fails the cold start scenario, removing the decode step in Java fails the parity scenario and both malformed-recipient scenarios, and the regression test fails without the pending-target fix.
 - Read every sentence of this document before submitting, and changed or removed what I could not explain or what did not match my own experience.
