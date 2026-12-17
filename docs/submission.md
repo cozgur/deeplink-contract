@@ -38,6 +38,8 @@ For deep links, I would share route and error expectations across platforms. Nat
 
 I automate a scenario when the expected result is clear, the scenario recurs and the value of fast feedback justifies its maintenance cost. If an exploratory session exposes a repeatable, high-impact failure, I add a regression at the lowest level that can reproduce it.
 
+Performance and stability are part of what the SDK promises. Scheduled jobs would track SDK start-up time, memory use and crash-free runs of the sample app for each release candidate, compared with the previous release, so a regression shows up as a trend before it reaches a consuming app.
+
 ### Fast feedback and flaky tests
 
 In a previous project, I worked on **a shared video engine used by several mobile apps**. The module-level check ran on a real iPad on every PR and on merge. Its golden references were device-specific: a video exported on one device and compared on another failed, so the check always ran on the same iPad. A failed PR check blocked the merge. Application-level integration was still manual. For this SDK, I would keep the fast module gate and automate the highest-risk interactions between modules so that app teams find fewer issues during adoption.
@@ -120,6 +122,7 @@ I would publish a small compatibility matrix as part of the SDK release notes. T
 | iOS and Android behaviour | Run the same fixture on both platforms. Make intended platform differences explicit and verify lifecycle behaviour with native smoke tests on representative supported OS versions. |
 | SDK and module dependencies | Verify the candidate SDK against the dependency versions it declares. For changed high-risk pairs, test the supported old and new combinations and capture the resolved versions. |
 | SDK and consuming apps | Verify that a representative existing app builds and runs critical flows after switching from a supported prior SDK to the candidate. Include the new application and an existing app with an older integration pattern. |
+| Public API | Fail the PR when a module's public API changes in a breaking way without a major version bump. An automated API diff against the last release (for example the Swift API digester, or japicmp for Java) plus semantic versioning makes this visible before consuming apps fail to compile. |
 | Shared contract format | Fail fast if a runner encounters an unsupported fixture schema. For a breaking schema change, increment its version and update both runners before merging it. SDK version compatibility also needs the consumer and dependency checks above. |
 
 Expand the matrix when a change has wide impact, a combination is known to be fragile or an app is near a support boundary. The release report should state which combinations were exercised and why.
@@ -132,7 +135,7 @@ With one shared module changing from **3.4 to 3.5**, Android passing and the iss
 
 1. **Capture and pin the failing configuration.** Record the app and SDK build, both module versions and transitive dependencies, iOS version, device or simulator, toolchain and exact command. Preserve the first failure, including sanitized logs, stack trace and timestamped module events. Keep the runner and app state constant for the first comparisons.
 2. **Reduce to a minimal two-module integration.** Repeatedly compare the known-good 3.4 pair and the 3.5 pair with the other module and environment fixed. Record failures and attempts for each configuration. Then vary one factor at a time: the other module version, iOS environment, or the execution order. Run the isolated modules as controls and keep the Android comparison as a useful reference.
-3. **Check the failure at the boundary.** Trace which module emits each event, when initialization completes and which callback or state reaches the consumer. Compare the observed order with the contract. Where the test can control timing, replace fixed waits with condition-based synchronization and try the same path in a minimal app with real module wiring.
+3. **Check the failure at the boundary.** Trace which module emits each event, when initialization completes and which callback or state reaches the consumer. Compare the observed order with the contract. Where the test can control timing, replace fixed waits with condition-based synchronization and try the same path in a minimal app with real module wiring. On iOS, I would also run the reproducer with Thread Sanitizer and the Main Thread Checker, and check whether the two modules link different copies of the same dependency, for example one static copy inside each framework.
 
 | Possible cause | Evidence I would look for |
 |---|---|
@@ -200,7 +203,7 @@ Before implementing the full solution, I would ask:
 **Where I used them**
 
 - **ChatGPT** helped draft and edit this document. Sections 3, 4 and 5 are largely ChatGPT drafts written from my direction, which I then reviewed and edited. In the code it helped with syntax and error messages.
-- **Claude Code** set up the build skeleton (folders, Package.swift, Gradle files), asked me questions section by section, reviewed my code, ran mutation spot checks, probed both routers with malformed links in a review (which surfaced the two parity differences in section 2), and wrote the README and the assumptions, risks and trade-offs section from my answers. The idea of a shared scenario file with native runners came out of brainstorming with it.
+- **Claude Code** set up the build skeleton (folders, Package.swift, Gradle files), asked me questions section by section, reviewed my code, ran mutation spot checks, probed both routers with malformed links in a review (which surfaced the two parity differences in section 2), wrote the README and the assumptions, risks and trade-offs section from my answers, and suggested the sentences on public API checks, performance and stability, and iOS diagnostics tools. The idea of a shared scenario file with native runners came out of brainstorming with it.
 
 **What I did myself**
 
