@@ -2,13 +2,13 @@
 import Foundation
 
 // The router only needs a read only view of the current auth state
-protocol AuthStateProvider{
+public protocol AuthStateProvider{
     
     var isAuthenticated: Bool { get }
     
 }
 
-struct RoutingResult: Decodable, Equatable {
+public struct RoutingResult: Decodable, Equatable {
     
     let action: String
     var target: [String: String]? = nil
@@ -17,16 +17,18 @@ struct RoutingResult: Decodable, Equatable {
     
 }
 
-final class DeepLinkRouter {
+public final class DeepLinkRouter {
     
     private let authState: AuthStateProvider
     private var pendingTarget: [String: String]?
     
-    init(authState: AuthStateProvider) {
+    public init(authState: AuthStateProvider) {
         self.authState = authState
     }
     
-    func handle(url: String) -> RoutingResult {
+    
+    
+    public func handle(url: String) -> RoutingResult {
         guard let components = URLComponents(string: url),
               components.scheme?.lowercased() == "https",
               components.host?.lowercased() == "bank.example" else {
@@ -61,7 +63,7 @@ final class DeepLinkRouter {
         
     }
     
-    func completeLogin() -> RoutingResult? {
+    public func completeLogin() -> RoutingResult? {
         guard let target = pendingTarget, authState.isAuthenticated else {
             return nil
         }

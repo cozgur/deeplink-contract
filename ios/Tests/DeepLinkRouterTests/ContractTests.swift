@@ -1,7 +1,7 @@
 // Contract tests (XCTest). Written by Özgür.
 import XCTest
 import Foundation
-@testable import DeepLinkRouter
+import DeepLinkRouter
 
 
 //the test changes auth state directly to simulate a successful login
