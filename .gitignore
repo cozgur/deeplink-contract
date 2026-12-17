@@ -1,0 +1,13 @@
+# Swift
+ios/.build/
+ios/.swiftpm/
+*.xcodeproj/
+DerivedData/
+# Gradle / Java
+android/.gradle/
+android/build/
+*.class
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
