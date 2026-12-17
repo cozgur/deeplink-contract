@@ -9,6 +9,11 @@ let package = Package(
     ],
     targets: [
         .target(name: "DeepLinkRouter"),
-        .testTarget(name: "DeepLinkRouterTests", dependencies: ["DeepLinkRouter"]),
+        .target(name: "DemoAuth"),
+        .testTarget(
+            name: "DeepLinkRouterTests",
+            dependencies: ["DeepLinkRouter", "DemoAuth"]
+        ),
+    
     ]
 )
