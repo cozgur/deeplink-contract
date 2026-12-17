@@ -1,0 +1,119 @@
+# Deep link contract: one behaviour, two native implementations
+
+Technical exercise for the Senior Mobile QA Engineer (Platform / SDK) assignment.
+
+The full approach (test strategy, CI/CD and release validation, investigation scenario, first priorities) is in
+**[docs/submission.md](docs/submission.md)**. This repository holds the automation example from section 2 of that document.
+
+## What it shows
+
+A small deep link router for a mobile SDK, written natively for iOS (Swift) and Android (Java). Both implementations
+run the **same scenario file**, `contract/deeplink-scenarios.json`. If the two platforms return different results for
+the same link, one of the two suites fails and names the scenario.
+
+The router decides what should happen with an incoming link:
+
+| Check (in this order) | Result when it fails |
+|---|---|
+| Scheme is `https` and host is `bank.example` | `reject`, `untrusted_source` |
+| Path is `/transfer` | `reject`, `unsupported_route` |
+| `recipient` parameter is present and not empty | `reject`, `missing_parameter` |
+| User is logged in (asked through `AuthStateProvider`) | `require_login`: the transfer target is kept as pending and returned once after login |
+
+When every check passes, the result is `navigate` to the transfer route with the recipient. An untrusted link never
+reaches the authentication check.
+
+## Run it
+
+Requirements: Swift 5.9+ (Xcode 15 or later) and a JDK 17. Gradle is not needed; the wrapper downloads it.
+
+```bash
+# iOS implementation, XCTest
+swift test --package-path ios
+
+# Android implementation, JUnit 5
+(cd android && ./gradlew test --console=plain)
+```
+
+Both suites read the scenario file from `contract/`; there is one copy of it.
+GitHub Actions (`.github/workflows/ci.yml`) runs the two suites as separate jobs on every push and pull request to
+`main`: Swift on `macos-15`, Java on `ubuntu-24.04`.
+
+## Layout
+
+```
+contract/deeplink-scenarios.json          shared behavioural contract (6 scenarios, schemaVersion 1)
+ios/Sources/DeepLinkRouter/               Swift router and AuthStateProvider protocol
+ios/Tests/DeepLinkRouterTests/            XCTest runner for the shared scenarios
+android/src/main/java/.../deeplink/       Java router, AuthStateProvider and RoutingResult
+android/src/test/java/.../contract/       JUnit 5 parameterized runner for the shared scenarios
+.github/workflows/ci.yml                  PR and push pipeline
+docs/submission.md                        approach document
+```
+
+## The contract
+
+Each scenario has a URL, the login state and the expected result. The cold start scenario also has
+`expectedAfterLogin`.
+
+Rules both runners apply:
+
+- **Schema version.** A runner stops if `schemaVersion` is not the version it supports (currently 1). A breaking change
+  to the file format raises the version, and both runners are updated in the same change.
+- **Whole-result comparison.** The full result is compared, so a field that is absent from `expected` must also be
+  absent from the result. An unexpected extra `target` on a rejected link fails the test.
+- **Pending link lifecycle.** For a link that needs login, an early `completeLogin()` call returns nothing, the call
+  after a successful login returns the transfer target, and a repeated call returns nothing again. The target is
+  used once.
+
+The six scenarios: authenticated transfer, link before login (cold start), unsupported route, missing recipient,
+untrusted host, and a percent-encoded recipient (`%31%32%33` must arrive as `123`).
+
+## Design choices
+
+- **Shared expectations, native code.** The behaviour is shared and the implementation is not. Each platform keeps
+  its own idiomatic code, and the contract keeps them aligned. This targets the "behaviour is not always consistent
+  between iOS and Android" problem without a cross-platform UI suite.
+- **Auth through an interface.** The router asks an `AuthStateProvider` instead of reading a session directly. The
+  tests use a fake, so the module boundary between deep linking and authentication is visible and testable.
+- **The parity scenario is deliberate.** Swift's `URLComponents.queryItems` decodes percent-encoding. In Java,
+  splitting `URI.getRawQuery()` without decoding would return `%31%32%33`. The Java router splits the raw query
+  first and then decodes each part, and it keeps a literal `+` instead of turning it into a space, which matches the
+  Swift behaviour. Removing the decode step makes only `percent_encoded_recipient_parity` fail.
+- **Validate before auth.** Host, route and parameter are checked before the login state, so an untrusted link is
+  never stored as pending.
+- **Strings for `action` and `error`.** They map one-to-one to the JSON file and keep the fixture readable. Typed
+  values (enums) would be the next step once the public API grows.
+
+## Assumptions
+
+- Only verified HTTPS links on one host (`bank.example`) and one protected route (`/transfer`) are in scope.
+- The app layer shows the fallback screen for a rejected link and logs security events; the router only returns the
+  decision and the error code.
+- Opening a link never starts a transfer. The router only decides where to navigate.
+
+## Known limitations
+
+- **Host-level runs.** The Swift suite runs on macOS, not on an iOS Simulator, and the Java suite runs on the JVM,
+  not on an Android device or emulator. OS link delivery (Universal Links, App Links), domain association and app
+  lifecycle (cold and warm start) are not exercised here.
+- **Not thread-safe.** The router holds one pending target in memory and assumes callers serialize access. In an app
+  it would run on the main actor (iOS) or the main thread (Android).
+- **Strict path match.** `/transfer/` (trailing slash) and other path variants are rejected on both platforms.
+- **One pending target.** A second link before login replaces the first.
+- The scenario set is small on purpose: it covers the main decision paths, not every URL form.
+
+## With more time
+
+- An iOS Simulator job (`xcodebuild test`) and an Android job with `android.net.Uri` (Robolectric or an emulator),
+  so the parity check also covers the platform URL parsers.
+- One Maestro flow per platform for real link delivery: open the link while logged out, log in, land on the transfer
+  screen.
+- A parity summary in CI that lists each scenario with its iOS and Android result side by side.
+- More scenarios: custom scheme (`bank://`), expired links, the same link delivered twice, recipient format rules,
+  host and path normalisation.
+- Typed `Action` and `Error` values, and per-scenario reporting in the Swift runner as in the JUnit runner.
+
+## AI use
+
+See "Use of AI-assisted tools" at the end of [docs/submission.md](docs/submission.md).
