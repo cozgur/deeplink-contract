@@ -29,7 +29,13 @@ public final class DeepLinkRouter {
     
     
     public func handle(url: String) -> RoutingResult {
-        guard let components = URLComponents(string: url),
+        // Keep the query as received so invalid escapes can be rejected.
+        let withoutFragment = url.prefix { $0 != "#" }
+        let parts = withoutFragment.split(
+            separator: "?", maxSplits: 1, omittingEmptySubsequences: false
+        )
+        guard let base = parts.first,
+              let components = URLComponents(string: String(base)),
               components.scheme?.lowercased() == "https",
               components.host?.lowercased() == "bank.example" else {
             return RoutingResult(action: "reject", error: "untrusted_source")
@@ -40,10 +46,16 @@ public final class DeepLinkRouter {
 
         }
         
-        let recipientItem = components.queryItems?.first { $0.name == "recipient"}
-        
-        guard let recipient = recipientItem?.value, !recipient.isEmpty else {
+        let rawQuery: Substring? = parts.count == 2 ? parts[1] : nil
+
+        guard let rawQuery,
+              let rawRecipient = findRawRecipient(in: rawQuery),
+              !rawRecipient.isEmpty else {
             return RoutingResult(action: "reject", error: "missing_parameter")
+        }
+
+        guard let recipient = String(rawRecipient).removingPercentEncoding else {
+            return RoutingResult(action: "reject", error: "invalid_parameter")
         }
 
         // Protected routes require an active session.
@@ -71,6 +83,20 @@ public final class DeepLinkRouter {
         // Consume the target once so a repeated callback cannot reopen it.
         pendingTarget = nil
         return RoutingResult(action: "navigate", target: target)
+    }
+    
+    private func findRawRecipient(in query: Substring) -> Substring? {
+        for item in query.split(separator: "&") {
+            let pair = item.split(
+                separator: "=", maxSplits: 1, omittingEmptySubsequences: false
+            )
+
+            if String(pair[0]).removingPercentEncoding == "recipient" {
+                return pair.count == 2 ? pair[1] : nil
+            }
+        }
+
+        return nil
     }
     
 }

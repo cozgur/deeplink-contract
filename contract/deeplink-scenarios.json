@@ -59,6 +59,24 @@
         "action": "navigate",
         "target": { "route": "transfer", "recipient": "123" }
       }
+    },
+    {
+      "id": "invalid_recipient_utf8",
+      "url": "https://bank.example/transfer?recipient=%E0%A4",
+      "authenticated": true,
+      "expected": {
+        "action": "reject",
+        "error": "invalid_parameter"
+      }
+    },
+    {
+      "id": "invalid_recipient_percent_encoding",
+      "url": "https://bank.example/transfer?recipient=%ZZ",
+      "authenticated": true,
+      "expected": {
+        "action": "reject",
+        "error": "invalid_parameter"
+      }
     }
   ]
 }

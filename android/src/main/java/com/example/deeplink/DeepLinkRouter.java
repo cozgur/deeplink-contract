@@ -1,9 +1,12 @@
 package com.example.deeplink;
 
 import java.net.URI;
-import java.net.URLDecoder;
-import java.nio.charset.StandardCharsets;
 import java.util.Map;
+
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.CharacterCodingException;
 
 public final class DeepLinkRouter {
     private final AuthStateProvider authState;
@@ -14,9 +17,19 @@ public final class DeepLinkRouter {
     }
 
     public RoutingResult handle(String url) {
+        // Keep the raw query so parameter errors can be classified separately.
+        int fragmentStart = url.indexOf('#');
+        String withoutFragment = fragmentStart < 0 ? url : url.substring(0, fragmentStart);
+        int queryStart = withoutFragment.indexOf('?');
+
+        String base = queryStart < 0
+                ? withoutFragment
+                : withoutFragment.substring(0, queryStart);
+        String rawQuery = queryStart < 0 ? null : withoutFragment.substring(queryStart + 1);
+        
         URI uri;
         try {
-            uri = URI.create(url);
+            uri = URI.create(base);
         } catch (IllegalArgumentException e) {
             return reject("untrusted_source");
         }
@@ -30,9 +43,14 @@ public final class DeepLinkRouter {
             return reject("unsupported_route");
         }
 
-        String recipient = findRecipient(uri.getRawQuery());
-        if (recipient == null || recipient.isEmpty()) {
+        String rawRecipient = findRawRecipient(rawQuery);
+        if (rawRecipient == null || rawRecipient.isEmpty()) {
             return reject("missing_parameter");
+        }
+
+        String recipient = decodeQueryPart(rawRecipient);
+        if (recipient == null) {
+            return reject("invalid_parameter");
         }
 
         // Protected routes require an active session.
@@ -58,16 +76,15 @@ public final class DeepLinkRouter {
         return new RoutingResult("navigate", target, null, null);
     }
 
-    private String findRecipient(String rawQuery) {
+    private String findRawRecipient(String rawQuery) {
         if (rawQuery == null) {
             return null;
         }
 
-        // Split the raw query before decoding its names and values.
         for (String item : rawQuery.split("&")) {
             String[] pair = item.split("=", 2);
             if ("recipient".equals(decodeQueryPart(pair[0]))) {
-                return pair.length == 2 ? decodeQueryPart(pair[1]) : null;
+                return pair.length == 2 ? pair[1] : null;
             }
         }
 
@@ -75,8 +92,38 @@ public final class DeepLinkRouter {
     }
 
     private String decodeQueryPart(String value) {
-        // Preserve literal plus signs in URI query values.
-        return URLDecoder.decode(value.replace("+", "%2B"), StandardCharsets.UTF_8);
+        byte[] input = value.getBytes(StandardCharsets.UTF_8);
+        ByteBuffer decoded = ByteBuffer.allocate(input.length);
+
+        for (int i = 0; i < input.length; i++) {
+            if (input[i] != '%') {
+                decoded.put(input[i]);
+                continue;
+            }
+
+            if (i + 2 >= input.length) {
+                return null;
+            }
+
+            int high = Character.digit(input[i + 1], 16);
+            int low = Character.digit(input[i + 2], 16);
+            if (high < 0 || low < 0) {
+                return null;
+            }
+
+            decoded.put((byte) ((high << 4) | low));
+            i += 2;
+        }
+
+        decoded.flip();
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .decode(decoded)
+                    .toString();
+        } catch (CharacterCodingException e) {
+            return null;
+        }
     }
 
     private RoutingResult reject(String error) {
