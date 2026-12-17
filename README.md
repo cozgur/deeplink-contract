@@ -82,10 +82,10 @@ untrusted host, a percent-encoded recipient (`%31%32%33` must arrive as `123`), 
   strictly: Swift with `removingPercentEncoding`, Java with a UTF-8 decoder that reports malformed input. A literal `+`
   stays a `+` on both platforms. Removing the decode step in Java fails three scenarios: the percent-encoded recipient
   and both malformed recipients.
-- **The contract found two real differences.** When malformed recipients were added, the first implementations
-  disagreed: for `%E0%A4`, iOS rejected the link while Android navigated with a broken recipient (`�`); for `%ZZ`, iOS
-  navigated with the raw text `%ZZ` while Android rejected the link as `untrusted_source`. Both scenarios now expect
-  `reject` with `invalid_parameter`, and both routers were fixed.
+- **Two real differences, now locked in by the contract.** A review probe with malformed recipients showed that the
+  first implementations disagreed: for `%E0%A4`, iOS rejected the link while Android navigated with a broken recipient
+  (`�`); for `%ZZ`, iOS navigated with the raw text `%ZZ` while Android rejected the link as `untrusted_source`. Both
+  cases are now in the contract with `reject` and `invalid_parameter`, and both routers were fixed.
 - **Validate before auth.** Host, route and parameter are checked before the login state, so an untrusted link is
   never stored as pending.
 - **Strings for `action` and `error`.** They keep the result model simple and map one-to-one to the JSON file. An

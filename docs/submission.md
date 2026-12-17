@@ -64,7 +64,7 @@ The shared file, [`contract/deeplink-scenarios.json`](../contract/deeplink-scena
 
 The percent-encoded case targets a real parity risk: a parser that keeps the raw parameter and a parser that decodes it can return different results for the same link. Both routers split the raw query and decode the recipient strictly, and both runners compare the result to the same explicit expectation.
 
-**The contract caught a real difference.** When I added malformed recipients, the first implementations disagreed: for `%E0%A4`, iOS rejected the link while Android navigated to the transfer screen with a broken recipient; for `%ZZ`, iOS navigated with the raw text `%ZZ` while Android rejected it as an untrusted source. I set one expected result for both (`reject`, `invalid_parameter`) and fixed both routers. This is the kind of iOS/Android inconsistency the shared contract is meant to surface.
+**A review probe found two real differences; the contract now locks them in.** Probing both routers with malformed recipients showed that the first implementations disagreed: for `%E0%A4`, iOS rejected the link while Android navigated to the transfer screen with a broken recipient; for `%ZZ`, iOS navigated with the raw text `%ZZ` while Android rejected it as an untrusted source. I added both cases to the shared contract with one expected result (`reject`, `invalid_parameter`) and fixed both routers. If a later change brings the difference back, the platform that drifts fails its contract run.
 
 ```text
 for each scenario in the shared fixture:
