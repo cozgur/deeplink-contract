@@ -82,8 +82,11 @@ untrusted host, and a percent-encoded recipient (`%31%32%33` must arrive as `123
   Swift behaviour. Removing the decode step makes only `percent_encoded_recipient_parity` fail.
 - **Validate before auth.** Host, route and parameter are checked before the login state, so an untrusted link is
   never stored as pending.
-- **Strings for `action` and `error`.** They map one-to-one to the JSON file and keep the fixture readable. Typed
-  values (enums) would be the next step once the public API grows.
+- **Strings for `action` and `error`.** They keep the result model simple and map one-to-one to the JSON file. An
+  enum could keep the same readable values (such as `"require_login"`); the cost of strings is that a typo is caught by
+  the contract test instead of the compiler.
+- **Java for the Android side.** I wrote the example in the language I know best, so it stays small and I can explain
+  every line. If the team uses Kotlin, the same JSON contract can be reused by a Kotlin runner.
 
 ## Assumptions
 

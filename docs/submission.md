@@ -144,7 +144,7 @@ I would share a short evidence table of the tested combinations with both module
 
 ### 1. Map consumers, ownership and critical risks
 
-**Why:** A shared module can affect several apps, and the platform needs to know where a change can break a critical journey. **Questions:** Which modules and versions are used by which apps? What has escaped before, and who owns each boundary? **People:** Platform leads, module owners, app leads and QA engineers. **First outcome:** A small consumer and dependency map with owners, supported versions and the first high-risk journeys to protect.
+**Why:** A shared module can affect several apps, and the platform needs to know where a change can break a critical journey. **Questions:** Which modules and versions are used by which apps? Which journeys would hurt most if they broke at launch, and who owns each boundary? **People:** Platform leads, module owners, app leads and QA engineers. **First outcome:** A small consumer and dependency map with owners, supported versions and the first high-risk journeys to protect.
 
 ### 2. Establish one fast, trusted PR gate
 
@@ -153,6 +153,32 @@ I would share a short evidence table of the tested combinations with both module
 ### 3. Make SDK adoption and release decisions repeatable
 
 **Why:** The release team needs evidence that serious regressions can be caught before a candidate reaches many apps. **Questions:** Which app and OS versions are supported? Which app should adopt first, what will we observe, and who can roll back? **People:** Release engineering, app owners, platform QA and the on-call team. **First outcome:** A risk-based release checklist and compatibility matrix, exercised once against a candidate and a representative consumer.
+
+## Assumptions, risks and trade-offs
+
+**Assumptions**
+
+- From the first call, I understood that the new team has one iOS and one Android developer. I assume two separate native codebases and keep the process light: a few reliable gates rather than heavy infrastructure.
+- Module teams test their own modules. The platform team owns the shared contracts and SDK release validation.
+- A CI service such as GitHub Actions is available.
+- Deep links are verified HTTPS links. Custom schemes are out of scope for now.
+- The risk tiers in section 1 are my starting estimate and need to be confirmed with the team.
+
+**Risks**
+
+- **A wrong contract passes on both platforms.** This is the most important one for me: two platforms returning the same result does not prove that the result is right for the product. Contract changes need a review against the expected product behaviour, not only a green build.
+- **Fakes can behave differently from real modules.** In the example, the test switches the session from false to true itself. In a real app, the login callback can arrive before the session state is updated. An integration test that runs the real authentication and deep-link modules together would check that the modules signal each other at the right time; a native smoke test would check that the OS delivers the link to the app.
+- **Host-level tests miss OS behaviour** such as Universal Link and App Link delivery and the app lifecycle. These need native smoke tests on devices.
+- **Maintenance load for a small team.** The contract, the compatibility matrix and the CI jobs need a clear owner, or they decay.
+- **A growing compatibility matrix slows releases** unless its scope stays tied to risk.
+- **Teams bypass gates that are slow or flaky.** The PR gate has to stay fast and trusted.
+
+**Trade-offs in the example**
+
+- **Host-level runs** (macOS and JVM) are fast and stable, but they do not exercise the operating system.
+- **Six scenarios** cover the main decision paths, not every URL form.
+- **One pending target:** a second link before login replaces the first. A real app needs an explicit decision here.
+- **Fake authentication** isolates the router, so the login timing is only verified against the fake until the integration test above exists.
 
 ## Questions for the team
 
@@ -171,14 +197,14 @@ Before implementing the full solution, I would ask:
 **Where I used them**
 
 - **ChatGPT** helped draft and edit this document. Sections 3, 4 and 5 are largely ChatGPT drafts written from my direction, which I then reviewed and edited. In the code it helped with syntax and error messages.
-- **Claude Code** set up the build skeleton (folders, Package.swift, Gradle files), asked me questions section by section, reviewed my code, ran mutation spot checks and drafted the README. The idea of a shared scenario file with native runners came out of brainstorming with it.
+- **Claude Code** set up the build skeleton (folders, Package.swift, Gradle files), asked me questions section by section, reviewed my code, ran mutation spot checks, and wrote the README and the assumptions, risks and trade-offs section from my answers. The idea of a shared scenario file with native runners came out of brainstorming with it.
 
 **What I did myself**
 
 - The approach and risk tiers in section 1, based on my own experience with a shared video engine and data-driven payment testing.
 - The choice of deep linking, the contract format and the six scenarios, including the percent-encoding parity case.
 - The Swift and Java routers, both contract runners and the GitHub Actions workflow, committed step by step.
-- The questions for the team.
+- The questions for the team, and the assumptions, risks and trade-offs (including the fake authentication risk).
 
 **How I validated**
 
