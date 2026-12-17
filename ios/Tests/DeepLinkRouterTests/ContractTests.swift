@@ -1,5 +1,6 @@
 // Contract tests (XCTest). Written by Özgür.
 import XCTest
+import Foundation
 @testable import DeepLinkRouter
 
 
@@ -9,28 +10,61 @@ private final class FakeAuthStateProvider: AuthStateProvider {
 }
 
 final class ContractTests: XCTestCase {
-    func testPendingTransferResumeOnceAfterLogin() throws {
-        let auth = FakeAuthStateProvider()
-        let router = DeepLinkRouter(authState: auth)
-        let transfer = ["route": "transfer", "recipient": "123"]
-        
-        let result = router.handle(url: "https://bank.example/transfer?recipient=123"
-        )
-        
-        XCTAssertEqual(result.action, "require_login")
-        XCTAssertEqual(result.target, ["route": "login"])
-        XCTAssertEqual(result.pendingTarget, transfer)
-        
-        //An early callback should leave the pending target in place.
-        XCTAssertNil(router.completeLogin())
-        
-        auth.isAuthenticated = true
-        
-        let afterLogin = try XCTUnwrap(router.completeLogin())
-        XCTAssertEqual(afterLogin.action, "navigate")
-        XCTAssertEqual(afterLogin.target, transfer)
-        
-        XCTAssertNil(router.completeLogin())
-        
+    
+    private struct Fixture: Decodable {
+        let schemaVersion: Int
+        let scenarios: [Scenario]
+    }
+
+    private struct Scenario: Decodable {
+        let id: String
+        let url: String
+        let authenticated: Bool
+        let expected: RoutingResult
+        let expectedAfterLogin: RoutingResult?
+    }
+    
+    func testSharedDeepLinkContract() throws {
+        // Resolve the shared fixture from the repository root.
+        let fixtureURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("contract", isDirectory: true)
+            .appendingPathComponent("deeplink-scenarios.json")
+
+        let data = try Data(contentsOf: fixtureURL)
+        let fixture = try JSONDecoder().decode(Fixture.self, from: data)
+
+        guard fixture.schemaVersion == 1 else {
+            XCTFail("Unsupported contract schema version: \(fixture.schemaVersion)")
+            return
+        }
+
+        XCTAssertFalse(fixture.scenarios.isEmpty, "Contract fixture is empty")
+
+        for scenario in fixture.scenarios {
+            let auth = FakeAuthStateProvider()
+            auth.isAuthenticated = scenario.authenticated
+            let router = DeepLinkRouter(authState: auth)
+
+            let result = router.handle(url: scenario.url)
+            XCTAssertEqual(result, scenario.expected, "\(scenario.id): handle")
+
+            if let expectedAfterLogin = scenario.expectedAfterLogin {
+                // An early callback should leave the pending target in place.
+                XCTAssertNil(router.completeLogin(), "\(scenario.id): before login")
+
+                auth.isAuthenticated = true
+                XCTAssertEqual(
+                    router.completeLogin(),
+                    Optional(expectedAfterLogin),
+                    "\(scenario.id): after login"
+                )
+            }
+
+            XCTAssertNil(router.completeLogin(), "\(scenario.id): no pending target")
+        }
     }
 }

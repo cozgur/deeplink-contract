@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "scenarios": [
+    {
+      "id": "valid_authenticated_transfer",
+      "url": "https://bank.example/transfer?recipient=123",
+      "authenticated": true,
+      "expected": {
+        "action": "navigate",
+        "target": { "route": "transfer", "recipient": "123" }
+      }
+    },
+    {
+      "id": "unauthenticated_transfer_cold_start",
+      "url": "https://bank.example/transfer?recipient=123",
+      "authenticated": false,
+      "expected": {
+        "action": "require_login",
+        "target": { "route": "login" },
+        "pendingTarget": { "route": "transfer", "recipient": "123" }
+      },
+      "expectedAfterLogin": {
+        "action": "navigate",
+        "target": { "route": "transfer", "recipient": "123" }
+      }
+    },
+    {
+      "id": "unsupported_route",
+      "url": "https://bank.example/unknown",
+      "authenticated": true,
+      "expected": {
+        "action": "reject",
+        "error": "unsupported_route"
+      }
+    },
+    {
+      "id": "missing_required_parameter",
+      "url": "https://bank.example/transfer",
+      "authenticated": true,
+      "expected": {
+        "action": "reject",
+        "error": "missing_parameter"
+      }
+    },
+    {
+      "id": "untrusted_source",
+      "url": "https://fake-bank.example/transfer?recipient=123",
+      "authenticated": true,
+      "expected": {
+        "action": "reject",
+        "error": "untrusted_source"
+      }
+    },
+    {
+      "id": "percent_encoded_recipient_parity",
+      "url": "https://bank.example/transfer?recipient=%31%32%33",
+      "authenticated": true,
+      "expected": {
+        "action": "navigate",
+        "target": { "route": "transfer", "recipient": "123" }
+      }
+    }
+  ]
+}
