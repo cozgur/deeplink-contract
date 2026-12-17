@@ -18,6 +18,7 @@ The router decides what should happen with an incoming link:
 | Scheme is `https` and host is `bank.example` | `reject`, `untrusted_source` |
 | Path is `/transfer` | `reject`, `unsupported_route` |
 | `recipient` parameter is present and not empty | `reject`, `missing_parameter` |
+| `recipient` has valid percent-encoding and valid UTF-8 | `reject`, `invalid_parameter` |
 | User is logged in (asked through `AuthStateProvider`) | `require_login`: the transfer target is kept as pending and returned once after login |
 
 When every check passes, the result is `navigate` to the transfer route with the recipient. An untrusted link never
@@ -42,7 +43,7 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the two suites as separate jobs
 ## Layout
 
 ```
-contract/deeplink-scenarios.json          shared behavioural contract (6 scenarios, schemaVersion 1)
+contract/deeplink-scenarios.json          shared behavioural contract (8 scenarios, schemaVersion 1)
 ios/Sources/DeepLinkRouter/               Swift router and AuthStateProvider protocol
 ios/Tests/DeepLinkRouterTests/            XCTest runner for the shared scenarios
 android/src/main/java/.../deeplink/       Java router, AuthStateProvider and RoutingResult
@@ -66,8 +67,9 @@ Rules both runners apply:
   after a successful login returns the transfer target, and a repeated call returns nothing again. The target is
   used once.
 
-The six scenarios: authenticated transfer, link before login (cold start), unsupported route, missing recipient,
-untrusted host, and a percent-encoded recipient (`%31%32%33` must arrive as `123`).
+The eight scenarios: authenticated transfer, link before login (cold start), unsupported route, missing recipient,
+untrusted host, a percent-encoded recipient (`%31%32%33` must arrive as `123`), and two malformed recipients
+(`%E0%A4`, invalid UTF-8, and `%ZZ`, an invalid escape) that must be rejected with `invalid_parameter`.
 
 ## Design choices
 
@@ -76,10 +78,14 @@ untrusted host, and a percent-encoded recipient (`%31%32%33` must arrive as `123
   between iOS and Android" problem without a cross-platform UI suite.
 - **Auth through an interface.** The router asks an `AuthStateProvider` instead of reading a session directly. The
   tests use a fake, so the module boundary between deep linking and authentication is visible and testable.
-- **The parity scenario is deliberate.** Swift's `URLComponents.queryItems` decodes percent-encoding. In Java,
-  splitting `URI.getRawQuery()` without decoding would return `%31%32%33`. The Java router splits the raw query
-  first and then decodes each part, and it keeps a literal `+` instead of turning it into a space, which matches the
-  Swift behaviour. Removing the decode step makes only `percent_encoded_recipient_parity` fail.
+- **The parity scenarios are deliberate.** Both routers split the raw query themselves and decode the recipient
+  strictly: Swift with `removingPercentEncoding`, Java with a UTF-8 decoder that reports malformed input. A literal `+`
+  stays a `+` on both platforms. Removing the decode step in Java fails three scenarios: the percent-encoded recipient
+  and both malformed recipients.
+- **The contract found two real differences.** When malformed recipients were added, the first implementations
+  disagreed: for `%E0%A4`, iOS rejected the link while Android navigated with a broken recipient (`�`); for `%ZZ`, iOS
+  navigated with the raw text `%ZZ` while Android rejected the link as `untrusted_source`. Both scenarios now expect
+  `reject` with `invalid_parameter`, and both routers were fixed.
 - **Validate before auth.** Host, route and parameter are checked before the login state, so an untrusted link is
   never stored as pending.
 - **Strings for `action` and `error`.** They keep the result model simple and map one-to-one to the JSON file. An
@@ -103,6 +109,8 @@ untrusted host, and a percent-encoded recipient (`%31%32%33` must arrive as `123
 - **Not thread-safe.** The router holds one pending target in memory and assumes callers serialize access. In an app
   it would run on the main actor (iOS) or the main thread (Android).
 - **Strict path match.** `/transfer/` (trailing slash) and other path variants are rejected on both platforms.
+- **Port and user information are accepted.** `https://bank.example:8443/...` and `https://user@bank.example/...`
+  are routed on both platforms. They behave the same, but whether a banking link should allow them is a product decision.
 - **One pending target.** A second link before login replaces the first.
 - The scenario set is small on purpose: it covers the main decision paths, not every URL form.
 

@@ -48,7 +48,7 @@ I would run affected module and contract checks on PRs and keep larger device an
 
 I chose deep linking because a consumer expects the same route, parameters and errors on iOS and Android. The sample exposes a small router and an `AuthStateProvider` interface on both platforms. A test fake controls the session state. The router validates the URL and returns a routing decision. When login is needed, it stores the validated transfer target and returns it once after the auth provider reports a successful session.
 
-The shared file, [`contract/deeplink-scenarios.json`](../contract/deeplink-scenarios.json), defines six scenarios. The Swift/XCTest and Java/JUnit runners both check `schemaVersion` before executing the cases. They compare the whole result, including the absence of fields that should be empty.
+The shared file, [`contract/deeplink-scenarios.json`](../contract/deeplink-scenarios.json), defines eight scenarios. The Swift/XCTest and Java/JUnit runners both check `schemaVersion` before executing the cases. They compare the whole result, including the absence of fields that should be empty.
 
 | Scenario | Expected behaviour |
 |---|---|
@@ -58,8 +58,11 @@ The shared file, [`contract/deeplink-scenarios.json`](../contract/deeplink-scena
 | Missing recipient | Reject with `missing_parameter`. |
 | Untrusted host | Reject with `untrusted_source`. |
 | Encoded recipient | Decode `%31%32%33` to `123` on both platforms. |
+| Malformed recipient | Reject `%E0%A4` (invalid UTF-8) and `%ZZ` (invalid escape) with `invalid_parameter`. |
 
-The percent-encoded case targets a real parity risk: a parser that keeps the raw parameter and a parser that decodes it can return different results for the same link. The Java implementation splits the raw query before decoding its individual parts. Both runners compare the result to the same explicit expectation.
+The percent-encoded case targets a real parity risk: a parser that keeps the raw parameter and a parser that decodes it can return different results for the same link. Both routers split the raw query and decode the recipient strictly, and both runners compare the result to the same explicit expectation.
+
+**The contract caught a real difference.** When I added malformed recipients, the first implementations disagreed: for `%E0%A4`, iOS rejected the link while Android navigated to the transfer screen with a broken recipient; for `%ZZ`, iOS navigated with the raw text `%ZZ` while Android rejected it as an untrusted source. I set one expected result for both (`reject`, `invalid_parameter`) and fixed both routers. This is the kind of iOS/Android inconsistency the shared contract is meant to surface.
 
 ```text
 for each scenario in the shared fixture:
@@ -176,7 +179,7 @@ I would share a short evidence table of the tested combinations with both module
 **Trade-offs in the example**
 
 - **Host-level runs** (macOS and JVM) are fast and stable, but they do not exercise the operating system.
-- **Six scenarios** cover the main decision paths, not every URL form.
+- **Eight scenarios** cover the main decision paths, not every URL form.
 - **One pending target:** a second link before login replaces the first. A real app needs an explicit decision here.
 - **Fake authentication** isolates the router, so the login timing is only verified against the fake until the integration test above exists.
 
@@ -197,17 +200,17 @@ Before implementing the full solution, I would ask:
 **Where I used them**
 
 - **ChatGPT** helped draft and edit this document. Sections 3, 4 and 5 are largely ChatGPT drafts written from my direction, which I then reviewed and edited. In the code it helped with syntax and error messages.
-- **Claude Code** set up the build skeleton (folders, Package.swift, Gradle files), asked me questions section by section, reviewed my code, ran mutation spot checks, and wrote the README and the assumptions, risks and trade-offs section from my answers. The idea of a shared scenario file with native runners came out of brainstorming with it.
+- **Claude Code** set up the build skeleton (folders, Package.swift, Gradle files), asked me questions section by section, reviewed my code, ran mutation spot checks, probed both routers with malformed links in a review (which surfaced the two parity differences in section 2), and wrote the README and the assumptions, risks and trade-offs section from my answers. The idea of a shared scenario file with native runners came out of brainstorming with it.
 
 **What I did myself**
 
 - The approach and risk tiers in section 1, based on my own experience with a shared video engine and data-driven payment testing.
-- The choice of deep linking, the contract format and the six scenarios, including the percent-encoding parity case.
+- The choice of deep linking, the contract format and the eight scenarios, including the percent-encoding parity case, and the fix for the two malformed-recipient differences.
 - The Swift and Java routers, both contract runners and the GitHub Actions workflow, committed step by step.
 - The questions for the team, and the assumptions, risks and trade-offs (including the fake authentication risk).
 
 **How I validated**
 
 - Ran both suites locally and in GitHub Actions.
-- Checked that the tests fail for the right reason: breaking the auth check fails the cold start scenario, and removing the decode step in Java fails only the parity scenario.
+- Checked that the tests fail for the right reason: breaking the auth check fails the cold start scenario, and removing the decode step in Java fails the parity scenario and both malformed-recipient scenarios.
 - Read every sentence of this document before submitting, and changed or removed what I could not explain or what did not match my own experience.
