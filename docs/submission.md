@@ -4,6 +4,16 @@
 
 My approach is to catch defects as early and as low as possible. I would test each behaviour at the lowest level that can reproduce the relevant risk, then use a small set of integration and app tests to verify that the pieces work together. Module teams own checks close to their code. The platform team owns shared contracts and SDK release validation. App teams own adoption checks for their integrations.
 
+The repository shows the core idea working. Both deep link routers, iOS and Android, run one shared scenario file. Probing them with malformed links found two cases where they behaved differently; both are now contract scenarios, so the platform that drifts fails its own suite. A module integration test also checks the login timing between a session module and the router.
+
+| Challenge in the brief | My answer | Section |
+|---|---|---|
+| Module updates affect other modules or apps | Affected module, contract and integration checks on every PR; public API diff; the release candidate is tested in representative consuming apps | 1, 3 |
+| iOS and Android behave differently | One shared scenario file run by native XCTest and JUnit runners; it now covers two real differences found in the example | 2 |
+| End-to-end tests are slow and unreliable | Test each risk at the lowest level that reproduces it; keep a few device journeys for release; flaky tests get an owner and a review date | 1 |
+| Version compatibility is unclear | A small, risk-based compatibility matrix published with each release, based on a stated support window | 3 |
+| Integration issues are found late and are hard to trace | Targeted module integration tests; failure output names the scenario, platform and versions; a structured investigation | 2, 3, 4 |
+
 ## 1. Test strategy
 
 ### Risk tiers and quality gates
@@ -42,9 +52,9 @@ Performance and stability are part of what the SDK promises. Scheduled jobs woul
 
 ### Fast feedback and flaky tests
 
-In a previous project, I worked on **a shared video engine used by several mobile apps**. The module-level check ran on a real iPad on every PR and on merge. Its golden references were device-specific: a video exported on one device and compared on another failed, so the check always ran on the same iPad. A failed PR check blocked the merge. Application-level integration was still manual. For this SDK, I would keep the fast module gate and automate the highest-risk interactions between modules so that app teams find fewer issues during adoption.
+In a previous project, I worked on **a shared video engine used by several mobile apps**. The module-level check ran on real devices on every PR and on merge. A failed PR check blocked the merge. Application-level integration was still manual. For this SDK, I would keep the fast module gate and automate the highest-risk interactions between modules so that app teams find fewer issues during adoption.
 
-I would run affected module and contract checks on PRs and keep larger device and version matrices in scheduled and release jobs. Fixtures and controlled dependencies keep the fast suites repeatable. A passing retry provides a diagnostic signal. The first failure still needs triage. If a test is confirmed flaky, I would track the cause, owner and review date. A critical check can leave the blocking suite only when there is agreed replacement coverage or an explicit release decision on the risk.
+I would run affected module and contract checks on PRs, with a target of under 10 minutes for the PR gate, and keep larger device and version matrices in scheduled and release jobs. Fixtures and controlled dependencies keep the fast suites repeatable. A passing retry provides a diagnostic signal. The first failure still needs triage. If a test passes only on retry more than twice in a week, I treat it as flaky: it gets an owner, a tracked cause and a review date. A critical check can leave the blocking suite only when there is agreed replacement coverage or an explicit release decision on the risk.
 
 ## 2. Automation example
 
@@ -66,6 +76,8 @@ The percent-encoded case targets a real parity risk: a parser that keeps the raw
 
 **A review probe found two real differences; the contract now locks them in.** Probing both routers with malformed recipients showed that the first implementations disagreed: for `%E0%A4`, iOS rejected the link while Android navigated to the transfer screen with a broken recipient; for `%ZZ`, iOS navigated with the raw text `%ZZ` while Android rejected it as an untrusted source. I added both cases to the shared contract with one expected result (`reject`, `invalid_parameter`) and fixed both routers. If a later change brings the difference back, the platform that drifts fails its contract run.
 
+**Module integration (iOS).** `LoginRoutingIntegrationTests` wires the router to a small session module (`DemoAuth`) instead of the fake. It covers the timing risk named under Risks: a login callback that arrives before the session is updated must not open the transfer screen, the session update must resume the link once, and a repeated callback must not reopen it. Reversing the order inside the session module (notify first, update second) makes the test fail.
+
 ```text
 for each scenario in the shared fixture:
     auth = FakeAuthStateProvider(scenario.authenticated)
@@ -86,27 +98,42 @@ for each scenario in the shared fixture:
 
 ## 3. CI/CD and release validation
 
-### Proposed workflow
+### Test architecture and CI flow
 
-```text
-                         Module or SDK change
-                                  |
-                  Affected module tests + shared contract
-                     /                                  \
-                iOS contract                        Android contract
-                     \                                  /
-                  Affected module integration (e.g. auth)
-                                  |
-                         Required PR checks
-                                  |
-              Candidate SDK artifact + compatibility matrix
-                                  |
-              Representative consumer apps + native smoke tests
-                                  |
-                        Release decision and rollout
+```mermaid
+flowchart LR
+    subgraph levels["Five test levels"]
+        direction TB
+        module["Module"] --> contract["Interface and contract"]
+        contract --> integration["Module integration"]
+        integration --> newapp["New application"]
+        integration --> consumers["Consuming applications"]
+    end
+
+    subgraph ci["Repository CI"]
+        direction TB
+        trigger["Push or PR to main"] --> fixture["Shared JSON fixture"]
+        fixture --> swift["Swift / XCTest<br/>contract + login integration"]
+        fixture --> java["Java / JUnit"]
+        swift --> results["GitHub Actions check results"]
+        java --> results
+    end
+
+    subgraph release["Proposed platform release gates"]
+        direction TB
+        merge["Required PR checks"]
+        merge --> compatibility["Candidate SDK compatibility"]
+        compatibility --> smoke["Native and consumer app smoke"]
+        smoke --> decision["Release decision and rollout"]
+    end
+
+    levels -.->|Contract test example| ci
+    ci -.->|Candidate for a required check| release
 ```
 
-**Implemented in this repository:** GitHub Actions runs the Swift and Java contract suites as separate jobs. The workflow is configured for pushes and PRs targeting `main`. I verified the push run. Required status checks, native smoke runs and release policy enforcement are proposed platform controls.
+The five levels describe where each behaviour can be tested. The repository runs both platform contract suites. The proposed release process uses their results alongside affected integration, compatibility and app checks.
+
+**Implemented in this repository:** GitHub Actions runs the Swift and Java contract suites as separate jobs; the Swift job also runs the iOS integration test. The workflow is configured for pushes and PRs targeting `main`. I verified the push run. Required status checks, native smoke runs and release policy enforcement are proposed platform controls.
 
 | Stage | Checks and decision |
 |---|---|
@@ -115,7 +142,7 @@ for each scenario in the shared fixture:
 | Release candidate | Test the exact artifact and resolved dependencies intended for release. Require critical contracts, affected compatibility rows and representative native/consumer smoke tests. Block the release for an unresolved critical failure or an unsupported dependency combination in the candidate. |
 | Adoption | Offer the candidate to a representative consumer first. Agree on a known-good SDK version and rollback owner. Expand adoption after checking sign-in, routing and stability signals. |
 
-I would publish a small compatibility matrix as part of the SDK release notes. The SDK and minimum supported versions would come from the team’s support policy. The examples below show how I would choose cases.
+I would publish a small compatibility matrix as part of the SDK release notes. The SDK and minimum supported versions would come from the team’s support policy; my starting proposal is the last two SDK major versions and the last two to three iOS and Android versions. The examples below show how I would choose cases.
 
 | Compatibility axis | Representative checks |
 |---|---|
@@ -150,7 +177,7 @@ I would share a short evidence table of the tested combinations with both module
 
 ### 1. Map consumers, ownership and critical risks
 
-**Why:** A shared module can affect several apps, and the platform needs to know where a change can break a critical journey. **Questions:** Which modules and versions are used by which apps? Which journeys would hurt most if they broke at launch, and who owns each boundary? **People:** Platform leads, module owners, app leads and QA engineers. **First outcome:** A small consumer and dependency map with owners, supported versions and the first high-risk journeys to protect.
+**Why:** A shared module can affect several apps, and the platform needs to know where a change can break a critical journey. **Questions:** Which modules and versions are used by which apps? What has escaped before, and who owns each boundary? **People:** Platform leads, module owners, app leads and QA engineers. **First outcome:** A small consumer and dependency map with owners, supported versions and the first high-risk journeys to protect.
 
 ### 2. Establish one fast, trusted PR gate
 
@@ -168,12 +195,12 @@ I would share a short evidence table of the tested combinations with both module
 - Module teams test their own modules. The platform team owns the shared contracts and SDK release validation.
 - A CI service such as GitHub Actions is available.
 - Deep links are verified HTTPS links. Custom schemes are out of scope for now.
-- The risk tiers in section 1 are my starting estimate and need to be confirmed with the team.
+- The risk tiers in section 1 and the numbers (PR gate under 10 minutes, flaky threshold, support window) are starting values to confirm with the team.
 
 **Risks**
 
 - **A wrong contract passes on both platforms.** This is the most important one for me: two platforms returning the same result does not prove that the result is right for the product. Contract changes need a review against the expected product behaviour, not only a green build.
-- **Fakes can behave differently from real modules.** In the example, the test switches the session from false to true itself. In a real app, the login callback can arrive before the session state is updated. An integration test that runs the real authentication and deep-link modules together would check that the modules signal each other at the right time; a native smoke test would check that the OS delivers the link to the app.
+- **Fakes can behave differently from real modules.** In the example, the test switches the session from false to true itself. In a real app, the login callback can arrive before the session state is updated. The iOS integration test in section 2 checks one such ordering with a small session module; the real authentication module and the Android side are still open. A native smoke test would check that the OS delivers the link to the app.
 - **Host-level tests miss OS behaviour** such as Universal Link and App Link delivery and the app lifecycle. These need native smoke tests on devices.
 - **Maintenance load for a small team.** The contract, the compatibility matrix and the CI jobs need a clear owner, or they decay.
 - **A growing compatibility matrix slows releases** unless its scope stays tied to risk.
@@ -184,7 +211,7 @@ I would share a short evidence table of the tested combinations with both module
 - **Host-level runs** (macOS and JVM) are fast and stable, but they do not exercise the operating system.
 - **Eight scenarios** cover the main decision paths, not every URL form.
 - **One pending target:** a second link before login replaces the first. A real app needs an explicit decision here.
-- **Fake authentication** isolates the router, so the login timing is only verified against the fake until the integration test above exists.
+- **Fake authentication** isolates the router in the contract tests. Login timing is covered by one iOS integration test with a demo session module, not yet on Android or with a real auth module.
 
 ## Questions for the team
 
@@ -203,13 +230,14 @@ Before implementing the full solution, I would ask:
 **Where I used them**
 
 - **ChatGPT** helped draft and edit this document. Sections 3, 4 and 5 are largely ChatGPT drafts written from my direction, which I then reviewed and edited. In the code it helped with syntax and error messages.
-- **Claude Code** set up the build skeleton (folders, Package.swift, Gradle files), asked me questions section by section, reviewed my code, ran mutation spot checks, probed both routers with malformed links in a review (which surfaced the two parity differences in section 2), wrote the README and the assumptions, risks and trade-offs section from my answers, and suggested the sentences on public API checks, performance and stability, and iOS diagnostics tools. The idea of a shared scenario file with native runners came out of brainstorming with it.
+- **Claude Code** set up the build skeleton (folders, Package.swift, Gradle files), asked me questions section by section, reviewed my code, ran mutation spot checks, probed both routers with malformed links in a review (which surfaced the two parity differences in section 2), wrote the README and the assumptions, risks and trade-offs section from my answers, and suggested the sentences on public API checks, performance and stability, and iOS diagnostics tools, plus starting values for the PR gate time, the flaky threshold and the support window, which I agreed with. It also suggested the login-timing integration test, and drafted the opening summary and the table that maps the brief's challenges to the sections. The idea of a shared scenario file with native runners came out of brainstorming with it.
 
 **What I did myself**
 
 - The approach and risk tiers in section 1, based on my own experience with a shared video engine and data-driven payment testing.
 - The choice of deep linking, the contract format and the eight scenarios, including the percent-encoding parity case, and the fix for the two malformed-recipient differences.
 - The Swift and Java routers, both contract runners and the GitHub Actions workflow, committed step by step.
+- The iOS login-timing integration test (`DemoAuth` and `LoginRoutingIntegrationTests`).
 - The questions for the team, and the assumptions, risks and trade-offs (including the fake authentication risk).
 
 **How I validated**

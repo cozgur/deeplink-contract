@@ -11,6 +11,10 @@ A small deep link router for a mobile SDK, written natively for iOS (Swift) and 
 run the **same scenario file**, `contract/deeplink-scenarios.json`. If the two platforms return different results for
 the same link, one of the two suites fails and names the scenario.
 
+An iOS module integration test (`LoginRoutingIntegrationTests`) wires the router to a small session module
+(`DemoAuth`) and checks the login timing: an early login callback must not open the transfer screen, the session
+update must resume the link once, and a repeated callback must not reopen it.
+
 The router decides what should happen with an incoming link:
 
 | Check (in this order) | Result when it fails |
@@ -29,7 +33,7 @@ reaches the authentication check.
 Requirements: Swift 5.9+ (Xcode 15 or later) and a JDK 17. Gradle is not needed; the wrapper downloads it.
 
 ```bash
-# iOS implementation, XCTest
+# iOS implementation, XCTest (contract + login integration test)
 swift test --package-path ios
 
 # Android implementation, JUnit 5
@@ -45,7 +49,8 @@ GitHub Actions (`.github/workflows/ci.yml`) runs the two suites as separate jobs
 ```
 contract/deeplink-scenarios.json          shared behavioural contract (8 scenarios, schemaVersion 1)
 ios/Sources/DeepLinkRouter/               Swift router and AuthStateProvider protocol
-ios/Tests/DeepLinkRouterTests/            XCTest runner for the shared scenarios
+ios/Sources/DemoAuth/                     small session module used by the integration test
+ios/Tests/DeepLinkRouterTests/            XCTest runner for the shared scenarios, login integration test
 android/src/main/java/.../deeplink/       Java router, AuthStateProvider and RoutingResult
 android/src/test/java/.../contract/       JUnit 5 parameterized runner for the shared scenarios
 .github/workflows/ci.yml                  PR and push pipeline
@@ -77,7 +82,8 @@ untrusted host, a percent-encoded recipient (`%31%32%33` must arrive as `123`), 
   its own idiomatic code, and the contract keeps them aligned. This targets the "behaviour is not always consistent
   between iOS and Android" problem without a cross-platform UI suite.
 - **Auth through an interface.** The router asks an `AuthStateProvider` instead of reading a session directly. The
-  tests use a fake, so the module boundary between deep linking and authentication is visible and testable.
+  contract tests use a fake; the integration test plugs in `DemoAuth` behind the same interface, so the module
+  boundary between deep linking and authentication is visible and testable.
 - **The parity scenarios are deliberate.** Both routers split the raw query themselves and decode the recipient
   strictly: Swift with `removingPercentEncoding`, Java with a UTF-8 decoder that reports malformed input. A literal `+`
   stays a `+` on both platforms. Removing the decode step in Java fails three scenarios: the percent-encoded recipient
@@ -112,14 +118,20 @@ untrusted host, a percent-encoded recipient (`%31%32%33` must arrive as `123`), 
 - **Port and user information are accepted.** `https://bank.example:8443/...` and `https://user@bank.example/...`
   are routed on both platforms. They behave the same, but whether a banking link should allow them is a product decision.
 - **One pending target.** A second link before login replaces the first.
+- **Integration test on iOS only, with a demo session.** `DemoAuth` stands in for a real authentication module, and
+  there is no Android counterpart yet.
 - The scenario set is small on purpose: it covers the main decision paths, not every URL form.
 
 ## With more time
 
-- An iOS Simulator job (`xcodebuild test`) and an Android job with `android.net.Uri` (Robolectric or an emulator),
-  so the parity check also covers the platform URL parsers.
-- One Maestro flow per platform for real link delivery: open the link while logged out, log in, land on the transfer
-  screen.
+- A cold-start link smoke test with a small iOS test app (and the Android equivalent): with the app closed and the user
+  logged out, open the Universal Link (App Link on Android), log in, and check that the transfer screen opens exactly
+  once. It needs an associated domain and a reachable AASA file (`assetlinks.json` on Android), so I would run it
+  nightly or before a release, not on every PR. Maestro could drive the same flow on both platforms.
+- Running the existing Swift suite on an iOS Simulator (`xcodebuild test`) and the Java suite with `android.net.Uri`
+  (Robolectric or an emulator). This adds confidence in the platform runtimes and URL parsers, but it does not cover
+  link delivery to the app, so it comes after the smoke test. The current Swift and Java jobs stay as the fast PR gate.
+- The login integration test on Android, and against the real authentication module instead of `DemoAuth`.
 - A parity summary in CI that lists each scenario with its iOS and Android result side by side.
 - More scenarios: custom scheme (`bank://`), expired links, the same link delivered twice, recipient format rules,
   host and path normalisation.
