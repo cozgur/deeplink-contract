@@ -50,7 +50,10 @@ final class ContractTests: XCTestCase {
             let router = DeepLinkRouter(authState: auth)
 
             let result = router.handle(url: scenario.url)
-            XCTAssertEqual(result, scenario.expected, "\(scenario.id): handle")
+            XCTAssertEqual(result.action, scenario.expected.action, "\(scenario.id): action")
+            XCTAssertEqual(result.target, scenario.expected.target, "\(scenario.id): target")
+            XCTAssertEqual(result.pendingTarget, scenario.expected.pendingTarget, "\(scenario.id): pendingTarget")
+            XCTAssertEqual(result.error, scenario.expected.error, "\(scenario.id): error")
 
             if let expectedAfterLogin = scenario.expectedAfterLogin {
                 // An early callback should leave the pending target in place.

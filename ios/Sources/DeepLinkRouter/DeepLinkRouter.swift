@@ -10,10 +10,10 @@ public protocol AuthStateProvider{
 
 public struct RoutingResult: Decodable, Equatable {
     
-    let action: String
-    var target: [String: String]? = nil
-    var pendingTarget: [String: String]? = nil
-    var error: String? = nil
+    public let action: String
+    public var target: [String: String]? = nil
+    public var pendingTarget: [String: String]? = nil
+    public var error: String? = nil
     
 }
 
