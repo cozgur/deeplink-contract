@@ -1,4 +1,3 @@
-// DeepLinkRouter (iOS). Implementation: written by Özgür.
 import Foundation
 
 // The router only needs a read only view of the current auth state

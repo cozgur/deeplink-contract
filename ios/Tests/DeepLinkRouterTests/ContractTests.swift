@@ -1,4 +1,3 @@
-// Contract tests (XCTest). Written by Özgür.
 import XCTest
 import Foundation
 import DeepLinkRouter
