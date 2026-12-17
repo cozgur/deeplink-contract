@@ -12,27 +12,15 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 
-interface AuthStateProvider {
-    boolean isAuthenticated();
-}
-
-record RoutingResult(
-        String action,
-        Map<String, String> target,
-        Map<String, String> pendingTarget,
-        String error
-) {
-}
-
-final class DeepLinkRouter {
+public final class DeepLinkRouter {
     private final AuthStateProvider authState;
     private Map<String, String> pendingTarget;
 
-    DeepLinkRouter(AuthStateProvider authState) {
+    public DeepLinkRouter(AuthStateProvider authState) {
         this.authState = authState;
     }
 
-    RoutingResult handle(String url) {
+    public RoutingResult handle(String url) {
         URI uri;
         try {
             uri = URI.create(url);
@@ -66,7 +54,7 @@ final class DeepLinkRouter {
         return new RoutingResult("require_login", Map.of("route", "login"), target, null);
     }
     
-    RoutingResult completeLogin() {
+    public RoutingResult completeLogin() {
         if (pendingTarget == null || !authState.isAuthenticated()) {
             return null;
         }

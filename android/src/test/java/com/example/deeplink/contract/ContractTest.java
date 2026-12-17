@@ -1,11 +1,8 @@
-//
-//  ContactTest.java
-//  
-//
-//  Created by Özgür çetintaş on 17.12.2026.
-//
+package com.example.deeplink.contract;
 
-package com.example.deeplink;
+import com.example.deeplink.AuthStateProvider;
+import com.example.deeplink.DeepLinkRouter;
+import com.example.deeplink.RoutingResult;
 
 import com.google.gson.Gson;
 import org.junit.jupiter.params.ParameterizedTest;
