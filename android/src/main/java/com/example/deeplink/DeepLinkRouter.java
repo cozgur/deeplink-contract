@@ -1,10 +1,3 @@
-//
-//  DeepLinkRouter.java
-//  
-//
-//  Created by Özgür çetintaş on 17.12.2026.
-//
-
 package com.example.deeplink;
 
 import java.net.URI;
