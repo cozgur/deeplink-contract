@@ -19,6 +19,10 @@ dependencies {
     testImplementation("com.google.code.gson:gson:2.11.0")
 }
 
+sourceSets.named("test") {
+    resources.srcDir("../contract")
+}
+
 tasks.test {
     useJUnitPlatform()
     testLogging {
